@@ -1,5 +1,5 @@
 # CatVisuals source archive
 
-The downloadable source archive is available in [Releases](../../releases).
+Download [catvisuals-1.21.4-source.zip](catvisuals-1.21.4-source.zip).
 
-The uploaded source targets Minecraft 1.21.4. It has not been build-verified in this environment.
+The source targets Minecraft 1.21.4. The build has not been verified in this environment.
