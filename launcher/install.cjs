@@ -7,12 +7,12 @@ const GAME = '1.21.4';
 const FABRIC = '0.19.2';
 const VERSION = `fabric-loader-${FABRIC}-${GAME}`;
 const PROFILE = `catvisuals-${GAME}`;
-const RELEASE = '1511c3ac94cc96e885a5025484ae4af5543b9034';
+const PROCESS_MARKER = '-Dcatvisuals.launcher.profile=managed';
 const MODS = [
   {
     name: 'catvisuals-1.0.0.jar',
-    url: `https://raw.githubusercontent.com/sad1devdiscord-tech/catclient-1.21.11/${RELEASE}/catvisuals-1.0.0.jar`,
-    hash: '3f11e40d7935b93eb2879b807ba639e0d6ba4a7ce7aa6d511b3f168b29db34f7',
+    bundled: path.join(__dirname, 'assets', 'catvisuals-1.0.0.jar'),
+    hash: 'ef57ee9a82654e1a7fc72dddf61074c0aa84c0b1a4e061462ecf468aa6885562',
     algorithm: 'sha256',
   },
   {
@@ -74,12 +74,12 @@ async function installMod(mod, directory, fetchFile) {
   const file = path.join(directory, mod.name);
   const matches = data => createHash(mod.algorithm).update(data).digest('hex') === mod.hash;
   if (await exists(file) && matches(await fs.readFile(file))) return;
-  const data = await download(mod.url, 16_000_000, fetchFile);
+  const data = mod.bundled ? await fs.readFile(mod.bundled) : await download(mod.url, 16_000_000, fetchFile);
   if (!matches(data)) throw new Error(`Контрольная сумма файла ${mod.name} не совпадает.`);
   await atomicWrite(file, data);
 }
 
-async function install(root, progress, fetchFile = fetch) {
+async function install(root, { directory, memory }, progress, fetchFile = fetch) {
   const candidates = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'];
   const files = [];
   for (const name of candidates) {
@@ -106,7 +106,7 @@ async function install(root, progress, fetchFile = fetch) {
   }
   await atomicWrite(path.join(root, 'versions', VERSION, `${VERSION}.json`), metadata);
 
-  const instance = path.join(root, 'catvisuals', GAME);
+  const instance = directory;
   for (const mod of MODS) {
     progress(`Проверка ${mod.name}…`);
     await installMod(mod, path.join(instance, 'mods'), fetchFile);
@@ -122,7 +122,12 @@ async function install(root, progress, fetchFile = fetch) {
     const profile = profiles[PROFILE] ??= {
       name: `CatVisuals ${GAME}`, type: 'custom', icon: 'Grass', created: now, lastUsed: now,
     };
-    Object.assign(profile, { lastVersionId: VERSION, gameDir: instance });
+    const previous = profile.javaArgs || '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC';
+    const args = previous.replace(/(?:^|\s)(?:-Xmx\d+[kKmMgG]?|-Dcatvisuals\.launcher\.profile=\S+)/g, ' ').trim();
+    Object.assign(profile, {
+      lastVersionId: VERSION, gameDir: instance,
+      javaArgs: `${args} -Xmx${memory}M ${PROCESS_MARKER}`.trim(),
+    });
     const updated = JSON.stringify(config, null, 2) + '\n';
     if (updated !== original) await atomicWrite(file, updated);
   }
@@ -130,4 +135,4 @@ async function install(root, progress, fetchFile = fetch) {
   return instance;
 }
 
-module.exports = { GAME, FABRIC, defaultGameDirectory, install, atomicWrite };
+module.exports = { GAME, FABRIC, defaultGameDirectory, install, atomicWrite, PROCESS_MARKER };

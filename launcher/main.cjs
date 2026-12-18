@@ -4,14 +4,20 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Accounts, readOrigin } = require('./auth.cjs');
 const { GAME, FABRIC, defaultGameDirectory, install, atomicWrite } = require('./install.cjs');
+const { MEMORY_MAX, normalize, diskInfo, gameRunning } = require('./preferences.cjs');
 
 let window;
 let accounts;
 let pairing;
 let installing = false;
 let settingsFile;
+let minecraftRoot;
+let preferenceWrites = Promise.resolve();
+let gameWatch;
+let friendRequest = 0;
 const state = {
-  game: GAME, fabric: FABRIC, directory: '', login: null, connected: false,
+  game: GAME, fabric: FABRIC, preferences: normalize(), memoryMax: MEMORY_MAX,
+  disk: null, friends: [], friendState: 'idle', login: null, connected: false,
   status: '', phase: 'idle',
 };
 
@@ -21,12 +27,12 @@ function update(changes) {
 }
 
 function handler(channel, fn) {
-  ipcMain.handle(channel, async event => {
+  ipcMain.handle(channel, async (event, ...args) => {
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
       throw new Error('Недопустимый источник команды.');
     }
     try {
-      return await fn();
+      return await fn(...args);
     } catch (error) {
       update({ status: error.message || 'Не удалось выполнить действие.' });
       return null;
@@ -59,12 +65,65 @@ async function openMinecraft() {
     await spawnApp('minecraft-launcher');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    if (state.directory.includes('/.var/app/com.mojang.Minecraft/')) {
+    if (minecraftRoot.includes('/.var/app/com.mojang.Minecraft/')) {
       await spawnApp('flatpak', ['run', 'com.mojang.Minecraft']);
       return;
     }
     throw new Error('Откройте официальный Minecraft Launcher вручную.');
   }
+}
+
+async function refreshDisk() {
+  const { directory } = state.preferences;
+  const disk = await diskInfo(directory);
+  if (state.preferences.directory === directory) update({ disk });
+}
+
+function savePreferences(changes) {
+  const write = preferenceWrites.catch(() => {}).then(async () => {
+    const preferences = normalize({ ...state.preferences, ...changes });
+    const moved = preferences.directory !== state.preferences.directory;
+    await atomicWrite(settingsFile, JSON.stringify(preferences));
+    update({ preferences, ...(moved ? { disk: null } : {}) });
+    if (moved) void refreshDisk();
+  });
+  preferenceWrites = write;
+  return write;
+}
+
+function watchGame(behavior) {
+  gameWatch?.abort();
+  if (behavior === 'keep') return;
+  const watcher = new AbortController();
+  gameWatch = watcher;
+  const { signal } = watcher;
+  const { setTimeout: delay } = require('node:timers/promises');
+  const deadline = Date.now() + 45 * 60_000;
+  let hidden = false;
+  void (async () => {
+    while (!signal.aborted && window && (hidden || Date.now() < deadline)) {
+      await delay(hidden ? 4000 : 2500, undefined, { signal });
+      const running = await gameRunning().catch(() => null);
+      if (signal.aborted || !window) return;
+      if (hidden && running === false) {
+        void refreshDisk();
+        window.show();
+        return;
+      }
+      if (!hidden && running === true && !installing) {
+        if (behavior === 'close') window.close();
+        else if (behavior === 'minimize') window.minimize();
+        else {
+          window.hide();
+          hidden = true;
+          continue;
+        }
+        return;
+      }
+    }
+  })().catch(error => {
+    if (!signal.aborted) update({ status: error.message });
+  });
 }
 
 function registerHandlers() {
@@ -76,12 +135,42 @@ function registerHandlers() {
   handler('choose-directory', async () => {
     if (installing) return;
     const choice = await dialog.showOpenDialog(window, {
-      title: 'Выберите папку Minecraft', defaultPath: state.directory, properties: ['openDirectory'],
+      title: 'Выберите папку Minecraft', defaultPath: state.preferences.directory, properties: ['openDirectory'],
     });
     if (choice.canceled) return;
     const directory = choice.filePaths[0];
-    await atomicWrite(settingsFile, JSON.stringify({ directory }));
-    update({ directory, status: '' });
+    await savePreferences({ directory });
+  });
+
+  handler('save-setting', (key, value) => {
+    if (installing || !['memory', 'behavior', 'language'].includes(key)) return;
+    return savePreferences({ [key]: value });
+  });
+  handler('refresh-disk', refreshDisk);
+  handler('open-friends-site', () => {
+    if (accounts?.origin && state.login) return shell.openExternal(accounts.origin + '/friends');
+  });
+  handler('refresh-friends', async () => {
+    if (!state.login || !accounts?.token) return;
+    const id = ++friendRequest;
+    update({ friendState: 'loading' });
+    try {
+      const result = await accounts.request('/api/friends', { token: accounts.token });
+      if (!Array.isArray(result.friends)) throw new Error('Invalid friends response');
+      const friends = result.friends.slice(0, 1000).filter(friend => friend
+        && typeof friend.login === 'string' && friend.login.trim() && friend.login.length <= 128)
+        .map(friend => ({ login: friend.login, online: friend.online === true }));
+      if (id === friendRequest) update({ friends, friendState: 'ready' });
+    } catch (error) {
+      if (id !== friendRequest) return;
+      if (error.status === 401) {
+        accounts.token = null;
+        await fs.rm(accounts.file, { force: true });
+        update({ login: null, friends: [], friendState: 'idle' });
+      } else {
+        update({ friendState: 'error' });
+      }
+    }
   });
 
   handler('sign-in', async () => {
@@ -117,7 +206,8 @@ function registerHandlers() {
     update({ phase: 'signing-out' });
     try {
       await accounts.signOut();
-      update({ login: null, status: '' });
+      friendRequest++;
+      update({ login: null, status: '', friends: [], friendState: 'idle' });
     } finally {
       update({ phase: 'idle' });
     }
@@ -134,7 +224,8 @@ function registerHandlers() {
     try {
       const login = await accounts.verify();
       if (!login) {
-        update({ login: null, status: 'Сессия истекла. Войдите через сайт снова.' });
+        friendRequest++;
+        update({ login: null, friends: [], friendState: 'idle', status: 'Сессия истекла. Войдите через сайт снова.' });
         return;
       }
       const result = await dialog.showMessageBox(window, {
@@ -146,9 +237,11 @@ function registerHandlers() {
         update({ status: '' });
         return;
       }
-      await install(state.directory, status => update({ status }), net.fetch);
+      await install(minecraftRoot, state.preferences, status => update({ status }), net.fetch);
+      void refreshDisk();
       update({ status: `Профиль готов. Выберите CatVisuals ${GAME} в Minecraft Launcher.` });
       try {
+        watchGame(state.preferences.behavior);
         await openMinecraft();
       } catch {
         update({ status: `Профиль готов. Откройте Minecraft Launcher и выберите CatVisuals ${GAME}.` });
@@ -180,6 +273,7 @@ function createWindow() {
   });
   window.on('closed', () => {
     pairing?.abort();
+    gameWatch?.abort();
     window = null;
   });
   window.loadFile(path.join(__dirname, 'ui', 'index.html'));
@@ -191,15 +285,17 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     if (!window) return;
     if (window.isMinimized()) window.restore();
+    window.show();
     window.focus();
   });
   app.whenReady().then(async () => {
     const userData = app.getPath('userData');
     settingsFile = path.join(userData, 'settings.json');
-    state.directory = await defaultGameDirectory();
+    minecraftRoot = await defaultGameDirectory();
     try {
       const saved = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
-      if (typeof saved.directory === 'string' && path.isAbsolute(saved.directory)) state.directory = saved.directory;
+      // The old directory setting identified the official Minecraft Launcher, not the instance.
+      if (saved.memory !== undefined) state.preferences = normalize(saved);
     } catch (error) {
       if (error.code !== 'ENOENT') state.status = 'Не удалось прочитать сохранённые настройки.';
     }
@@ -220,6 +316,7 @@ if (!app.requestSingleInstanceLock()) {
     if (accounts?.origin) state.phase = 'restoring';
     registerHandlers();
     createWindow();
+    void refreshDisk();
     if (accounts?.origin) {
       try {
         update({ login: await accounts.restore() });

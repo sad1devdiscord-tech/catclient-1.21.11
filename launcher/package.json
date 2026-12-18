@@ -1,6 +1,6 @@
 {
   "name": "catvisuals-launcher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CatVisuals Launcher for Minecraft Java Edition",
   "main": "main.cjs",
   "scripts": {
