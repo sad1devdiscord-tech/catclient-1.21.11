@@ -1,7 +1,3 @@
-__pycache__/
-.venv*/
-*.sqlite3*
-launcher-config.json
-build/
+node_modules/
 dist/
-*.spec
+launcher-config.json

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <title>CatVisuals Launcher</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <header class="titlebar">
+    <strong class="brand">CatVisuals<span> Launcher</span></strong>
+    <div class="title-end">
+      <span class="title-account" id="title-account">Гость</span>
+      <div class="window-controls">
+        <button id="minimize" aria-label="Свернуть"><span class="minimize"></span></button>
+        <button id="maximize" aria-label="Развернуть или восстановить"><span class="maximize"></span></button>
+        <button id="close" aria-label="Закрыть"><span class="close"></span></button>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="rail" aria-label="Разделы">
+      <button id="home-tab" class="rail-button selected" aria-current="page" aria-label="Главная" title="Главная"><span class="home-icon"></span></button>
+      <button id="settings-tab" class="rail-button" aria-label="Установка" title="Установка"><span class="settings-icon"></span></button>
+    </nav>
+
+    <main class="main">
+      <section class="hero" id="home">
+        <div class="hero-copy">
+          <div class="edition"><span></span> MINECRAFT JAVA EDITION</div>
+          <h1>CatVisuals</h1>
+          <div class="version-line"><span id="hero-game">1.21.4</span><span class="separator"></span><span>Fabric</span></div>
+          <button type="button" class="primary play" id="play"><span class="play-icon"></span><span id="play-text">Запустить 1.21.4</span></button>
+        </div>
+        <div class="build-card">
+          <div class="build-art" aria-hidden="true"><span></span></div>
+          <div><strong>CatVisuals 1.0.0</strong><small>Профиль клиента</small></div>
+          <button id="profile-settings" class="quiet arrow" aria-label="Настройки установки" title="Настройки установки">›</button>
+        </div>
+      </section>
+
+      <section class="settings panel" id="settings" hidden>
+        <h1>Установка</h1>
+        <div class="setting-row">
+          <div><h2>Папка Minecraft</h2><p id="directory"></p></div>
+          <button id="choose-directory" class="secondary">Выбрать</button>
+        </div>
+        <div class="setting-row">
+          <div><h2>Версия клиента</h2><p id="settings-version"></p></div>
+        </div>
+      </section>
+      <p class="status" id="status" role="status" hidden></p>
+    </main>
+
+    <aside class="account panel" id="account">
+      <div class="panel-top">
+        <h2>Аккаунт</h2>
+        <div class="connection"><span id="online-dot"></span><span id="connection-text">Сайт не подключён</span></div>
+      </div>
+
+      <div class="account-main">
+        <div class="account-avatar" aria-hidden="true"><span class="profile-icon"></span></div>
+        <h3 id="account-title">Вход в CatVisuals</h3>
+        <p id="account-description">Подключите сайт, чтобы войти и запустить клиент.</p>
+        <button id="sign-in" class="secondary">Войти через сайт <span aria-hidden="true">↗</span></button>
+        <button id="cancel" class="quiet" hidden>Отменить вход</button>
+        <button id="sign-out" class="secondary" hidden>Выйти</button>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>
