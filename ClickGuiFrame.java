@@ -141,6 +141,15 @@ public class ClickGuiFrame extends Screen implements IMinecraft {
          DrawUtil.drawRound(frameX + 17, ty + 11, 6, 6, 2, selected ? ColorProvider.rgba(160,130,255,255) : muted);
          DrawUtil.drawText(Fonts.SFREGULAR.get(), tab.title, frameX + 29, ty + 10, selected ? fg : muted, 9);
       }
+      float profileY = frameY + frameH - 44.0F;
+      float tabsBottom = tabY(Tab.values()[Tab.values().length - 1]) + 28.0F;
+      if (profileY >= tabsBottom + 6.0F && sidebar >= 84.0F) {
+         float profileX = frameX + 8.0F;
+         DrawUtil.drawRound(profileX, profileY, sidebar - 16.0F, 36.0F, 6.0F,
+             ColorProvider.rgba(121, 85, 237, lightTheme ? 25 : 42));
+         DrawUtil.drawText(Fonts.SFREGULAR.get(), "Owner", profileX + 8.0F, profileY + 7.0F, fg, 10.0F);
+         DrawUtil.drawText(Fonts.SFREGULAR.get(), "UID 1  |  Lifetime", profileX + 8.0F, profileY + 21.0F, muted, 8.0F);
+      }
       Panel active = panels.get(activeTab);
       active.getAnimationAlpha().setDuration(220L);
       active.getAnimationAlpha().setEasing(Easing.QUINTIC_OUT);
